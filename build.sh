@@ -2,29 +2,26 @@
 
 set -eu
 
+zstd_version=v1.6.0
+emsdk_version=7.0.2
+
 rm -rf ./zstd
+git clone --depth 1 --branch "$zstd_version" https://github.com/meta/zstd.git zstd
 
-git clone https://github.com/facebook/zstd.git zstd
+(
+  cd zstd/build/single_file_libs
+  bash ./create_single_file_library.sh
+  cp zstd.c ../../../zstd.c
+)
 
-cd zstd
+exports=_ZSTD_isError,_ZSTD_getFrameContentSize,_ZSTD_decompress,_ZSTD_compress
+exports=$exports,_ZSTD_compress_usingDict,_ZSTD_decompress_usingDict,_ZSTD_compressBound
+exports=$exports,_malloc,_free,_ZSTD_createCCtx,_ZSTD_createDCtx,_ZSTD_freeCCtx,_ZSTD_freeDCtx
 
-latest=`git describe --tags $(git rev-list --tags --max-count=1)`
+docker run --rm -v "$PWD:/src" -u "$(id -u):$(id -g)" "emscripten/emsdk:$emsdk_version" \
+  emcc zstd.c -flto -Oz -o zstd.js \
+  -s MODULARIZE=1 -s EXPORT_NAME=createZstdModule -s ENVIRONMENT=web,worker \
+  -s INCOMING_MODULE_JS_API=wasmBinary -s EXPORTED_RUNTIME_METHODS=HEAP8,HEAPU8 \
+  -s EXPORTED_FUNCTIONS="$exports" -s FILESYSTEM=0 -s ALLOW_MEMORY_GROWTH=1
 
-echo $latest
-
-git checkout -b $latest
-
-cd build/single_file_libs
-
-bash ./combine.sh -r ../../lib -o ../../../zstd.c ./zstd-in.c
-
-bash ./create_single_file_library.sh
-
-cp zstd.c ../../../zstd.c
-
-cd ../../../
-
-docker run --rm -v $(pwd):/src -u $(id -u):$(id -g) emscripten/emsdk:3.1.74 emcc zstd.c -flto -o ./zstd.js -Oz --post-js export_module.js -s EXPORTED_FUNCTIONS="['_ZSTD_isError', '_ZSTD_getFrameContentSize', '_ZSTD_decompress', '_ZSTD_compress', '_ZSTD_compress_usingDict', '_ZSTD_decompress_usingDict', '_ZSTD_compressBound', '_malloc', '_free', '_ZSTD_createCCtx', '_ZSTD_createDCtx', '_ZSTD_freeCCtx', '_ZSTD_freeDCtx']" -s FILESYSTEM=0 -s ALLOW_MEMORY_GROWTH=1
-
-cp zstd.wasm lib/zstd.wasm
-
+node tools/wasm.js

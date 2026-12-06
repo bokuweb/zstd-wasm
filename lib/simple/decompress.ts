@@ -3,7 +3,7 @@ import { isError } from '../errors';
 
 const getFrameContentSize = (src: number, size: number): number => {
   const getSize = Module['_ZSTD_getFrameContentSize'];
-  return getSize(src, size);
+  return Number(getSize(src, size));
 };
 
 export type DecompressOption = {
@@ -18,7 +18,7 @@ export const decompress = (
   const src = malloc(buf.byteLength);
   Module.HEAP8.set(buf, src);
   const contentSize = getFrameContentSize(src, buf.byteLength);
-  const size = contentSize === -1 ? opts.defaultHeapSize : contentSize;
+  const size = contentSize === -1 ? (opts.defaultHeapSize ?? 0) : contentSize;
   const free = Module['_free'];
   const heap = malloc(size);
   try {

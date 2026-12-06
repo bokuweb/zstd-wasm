@@ -1,11 +1,15 @@
-import { Module, waitInitialized } from './module';
+import { initialize } from './module';
 
-export const init = async (path?: string) => {
-  // @ts-ignore
-  const url = new URL(`./zstd.wasm`, import.meta.url).href;
-  Module['init'](path ?? url);
-  await waitInitialized();
-};
+export const init = (path?: string) =>
+  initialize(async () => {
+    // @ts-ignore
+    const url = new URL(`./zstd.wasm`, import.meta.url).href;
+    const response = await fetch(path ?? url, { credentials: 'same-origin' });
+    if (!response.ok) {
+      throw new Error(`Failed to load zstd.wasm: ${response.status} ${response.statusText}`);
+    }
+    return response.arrayBuffer();
+  });
 
 export * from './simple/decompress';
 export * from './simple/compress';

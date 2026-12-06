@@ -4,7 +4,7 @@ import { DecompressOption } from './decompress';
 
 const getFrameContentSize = (src: number, size: number): number => {
   const getSize = Module['_ZSTD_getFrameContentSize'];
-  return getSize(src, size);
+  return Number(getSize(src, size));
 };
 
 export const createDCtx = (): number => {
@@ -27,7 +27,7 @@ export const decompressUsingDict = (
   const pdict = malloc(dict.byteLength);
   Module.HEAP8.set(dict, pdict);
   const contentSize = getFrameContentSize(src, buf.byteLength);
-  const size = contentSize === -1 ? opts.defaultHeapSize : contentSize;
+  const size = contentSize === -1 ? (opts.defaultHeapSize ?? 0) : contentSize;
   const free = Module['_free'];
   const heap = malloc(size);
   try {

@@ -1,364 +1,246 @@
 // @ts-nocheck
-var Module = typeof Module !== 'undefined' ? Module : {};
-var moduleOverrides = {};
-var key;
-for (key in Module) {
-  if (Module.hasOwnProperty(key)) {
-    moduleOverrides[key] = Module[key];
-  }
-}
-var arguments_ = [];
-var err = Module['printErr'] || console.warn.bind(console);
-for (key in moduleOverrides) {
-  if (moduleOverrides.hasOwnProperty(key)) {
-    Module[key] = moduleOverrides[key];
-  }
-}
-
-var quit_ = (status, toThrow) => {
-  throw toThrow;
-};
-
-moduleOverrides = null;
-if (Module['arguments']) arguments_ = Module['arguments'];
-if (Module['thisProgram']) thisProgram = Module['thisProgram'];
-if (Module['quit']) quit_ = Module['quit'];
-var tempRet0 = 0;
-var setTempRet0 = function (value) {
-  tempRet0 = value;
-};
-if (typeof WebAssembly !== 'object') {
-  abort('no native wasm support detected');
-}
-var wasmMemory;
-var ABORT = false;
-var EXITSTATUS;
-var buffer, HEAPU8, HEAP8;
-
-function updateMemoryViews() {
-  var b = wasmMemory.buffer;
-  Module['HEAP8'] = HEAP8 = new Int8Array(b);
-  Module['HEAPU8'] = HEAPU8 = new Uint8Array(b);
-}
-
-var __ATPRERUN__ = [];
-var __ATINIT__ = [];
-var __ATPOSTRUN__ = [];
-var runtimeInitialized = false;
-
-function preRun() {
-  if (Module['preRun']) {
-    if (typeof Module['preRun'] == 'function') Module['preRun'] = [Module['preRun']];
-    while (Module['preRun'].length) {
-      addOnPreRun(Module['preRun'].shift());
+var createZstdModule = (() => {
+  var _scriptName = globalThis.document?.currentScript?.src;
+  return async function (moduleArg = {}) {
+    var Module = moduleArg;
+    var ENVIRONMENT_IS_WEB = !!globalThis.window;
+    var ENVIRONMENT_IS_WORKER = !!globalThis.WorkerGlobalScope;
+    globalThis.process?.versions?.node && globalThis.process;
+    var quit_ = (status, toThrow) => {
+      throw toThrow;
+    };
+    if (ENVIRONMENT_IS_WORKER) _scriptName = self.location.href;
+    var scriptDirectory = "";
+    function locateFile(path) {
+      return scriptDirectory + path;
     }
-  }
-  callRuntimeCallbacks(__ATPRERUN__);
-}
-function initRuntime() {
-  runtimeInitialized = true;
-  callRuntimeCallbacks(__ATINIT__);
-}
-function postRun() {
-  if (Module['postRun']) {
-    if (typeof Module['postRun'] == 'function') Module['postRun'] = [Module['postRun']];
-    while (Module['postRun'].length) {
-      addOnPostRun(Module['postRun'].shift());
+    var readAsync, readBinary;
+    if (ENVIRONMENT_IS_WEB || ENVIRONMENT_IS_WORKER) {
+      try {
+        scriptDirectory = new URL(".", _scriptName).href;
+      } catch {}
+      if (ENVIRONMENT_IS_WORKER)
+        readBinary = (url) => {
+          var xhr = new XMLHttpRequest();
+          xhr.open("GET", url, false);
+          xhr.responseType = "arraybuffer";
+          xhr.send(null);
+          return new Uint8Array(xhr.response);
+        };
+      readAsync = async (url) => {
+        var response = await fetch(url, { credentials: "same-origin" });
+        if (response.ok) return response.arrayBuffer();
+        throw new Error(response.status + " : " + response.url);
+      };
     }
-  }
-  callRuntimeCallbacks(__ATPOSTRUN__);
-}
-function addOnPreRun(cb) {
-  __ATPRERUN__.unshift(cb);
-}
-function addOnInit(cb) {
-  __ATINIT__.unshift(cb);
-}
-function addOnPostRun(cb) {
-  __ATPOSTRUN__.unshift(cb);
-}
-var runDependencies = 0;
-var dependenciesFulfilled = null;
-function addRunDependency(id) {
-  runDependencies++;
-  Module['monitorRunDependencies']?.(runDependencies);
-}
-function removeRunDependency(id) {
-  runDependencies--;
-  Module['monitorRunDependencies']?.(runDependencies);
-  if (runDependencies == 0) {
-    if (dependenciesFulfilled) {
-      var callback = dependenciesFulfilled;
-      dependenciesFulfilled = null;
-      callback();
+    console.log.bind(console);
+    var err = console.error.bind(console);
+    var wasmBinary;
+    var ABORT = false;
+    var EXITSTATUS;
+    function getMemoryBuffer() {
+      return wasmMemory.buffer;
     }
-  }
-}
-function abort(what) {
-  Module['onAbort']?.(what);
-  what = 'Aborted(' + what + ')';
-  err(what);
-  ABORT = true;
-  what += '. Build with -sASSERTIONS for more info.';
-  var e = new WebAssembly.RuntimeError(what);
-  throw e;
-}
-
-function getWasmImports() {
-  return { a: wasmImports };
-}
-
-function getBinaryPromise(url) {
-  return fetch(url, { credentials: 'same-origin' }).then(function (response) {
-    if (!response['ok']) {
-      throw "failed to load wasm binary file at '" + url + "'";
+    function updateMemoryViews() {
+      if (HEAP8?.buffer?.resizable) return;
+      var b = getMemoryBuffer();
+      Module["HEAP8"] = HEAP8 = new Int8Array(b);
+      Module["HEAPU8"] = HEAPU8 = new Uint8Array(b);
     }
-    return response['arrayBuffer']();
-  });
-}
-
-function init(filePathOrBuf) {
-  var info = getWasmImports();
-  function receiveInstance(instance, module) {
-    wasmExports = instance.exports;
-    wasmMemory = wasmExports['f'];
-    updateMemoryViews();
-    addOnInit(wasmExports['g']);
-    removeRunDependency('wasm-instantiate');
-    return wasmExports;
-  }
-  addRunDependency('wasm-instantiate');
-  function receiveInstantiationResult(result) {
-    receiveInstance(result['instance']);
-  }
-  function instantiateArrayBuffer(receiver) {
-    return getBinaryPromise(filePathOrBuf)
-      .then(function (binary) {
-        var result = WebAssembly.instantiate(binary, info);
-        return result;
-      })
-      .then(receiver, function (reason) {
-        err('failed to asynchronously prepare wasm: ' + reason);
+    function preRun() {}
+    function initRuntime() {
+      0;
+      wasmExports["g"]();
+    }
+    function postRun() {}
+    function abort(what) {
+      what = `Aborted(${what})`;
+      err(what);
+      ABORT = true;
+      what += ". Build with -sASSERTIONS for more info.";
+      throw new WebAssembly.RuntimeError(what);
+    }
+    var wasmBinaryFile;
+    function findWasmBinary() {
+      return locateFile("zstd.wasm");
+    }
+    function getBinarySync(file) {
+      if (file == wasmBinaryFile && wasmBinary)
+        return new Uint8Array(wasmBinary);
+      if (readBinary) return readBinary(file);
+      throw "both async and sync fetching of the wasm failed";
+    }
+    async function getWasmBinary(binaryFile) {
+      if (!wasmBinary)
+        try {
+          return await readAsync(binaryFile);
+        } catch {}
+      return getBinarySync(binaryFile);
+    }
+    async function instantiateArrayBuffer(binaryFile, imports) {
+      try {
+        var binary = await getWasmBinary(binaryFile);
+        var instance = await WebAssembly.instantiate(binary, imports);
+        return instance;
+      } catch (reason) {
+        err(`failed to asynchronously prepare wasm: ${reason}`);
         abort(reason);
-      });
-  }
-  function instantiateAsync() {
-    if (filePathOrBuf && filePathOrBuf.byteLength > 0) {
-      return WebAssembly.instantiate(filePathOrBuf, info).then(receiveInstantiationResult, function (reason) {
-        err('wasm compile failed: ' + reason);
-      });
-    } else if (
-      typeof WebAssembly.instantiateStreaming === 'function' &&
-      typeof filePathOrBuf === 'string' &&
-      typeof fetch === 'function'
-    ) {
-      return fetch(filePathOrBuf, { credentials: 'same-origin' }).then(function (response) {
-        var result = WebAssembly.instantiateStreaming(response, info);
-        return result.then(receiveInstantiationResult, function (reason) {
-          err('wasm streaming compile failed: ' + reason);
-          err('falling back to ArrayBuffer instantiation');
-          return instantiateArrayBuffer(receiveInstantiationResult);
-        });
-      });
-    } else {
-      return instantiateArrayBuffer(receiveInstantiationResult);
+      }
     }
-  }
-  if (Module['instantiateWasm']) {
-    try {
-      var exports = Module['instantiateWasm'](info, receiveInstance);
-      return exports;
-    } catch (e) {
-      err('Module.instantiateWasm callback failed with error: ' + e);
-      return false;
+    async function instantiateAsync(binary, binaryFile, imports) {
+      if (!binary)
+        try {
+          var response = fetch(binaryFile, { credentials: "same-origin" });
+          var instantiationResult = await WebAssembly.instantiateStreaming(
+            response,
+            imports,
+          );
+          return instantiationResult;
+        } catch (reason) {
+          err(`wasm streaming compile failed: ${reason}`);
+          err("falling back to ArrayBuffer instantiation");
+        }
+      return instantiateArrayBuffer(binaryFile, imports);
     }
-  }
-  instantiateAsync();
-  return {};
-}
-
-class ExitStatus {
-  name = 'ExitStatus';
-  constructor(status) {
-    this.message = `Program terminated with exit(${status})`;
-    this.status = status;
-  }
-}
-var callRuntimeCallbacks = (callbacks) => {
-  while (callbacks.length > 0) {
-    callbacks.shift()(Module);
-  }
-};
-var noExitRuntime = Module['noExitRuntime'] || true;
-var __abort_js = () => abort('');
-var runtimeKeepaliveCounter = 0;
-var __emscripten_runtime_keepalive_clear = () => {
-  noExitRuntime = false;
-  runtimeKeepaliveCounter = 0;
-};
-var timers = {};
-var handleException = (e) => {
-  if (e instanceof ExitStatus || e == 'unwind') {
-    return EXITSTATUS;
-  }
-  quit_(1, e);
-};
-var keepRuntimeAlive = () => noExitRuntime || runtimeKeepaliveCounter > 0;
-var _proc_exit = (code) => {
-  EXITSTATUS = code;
-  if (!keepRuntimeAlive()) {
-    Module['onExit']?.(code);
-    ABORT = true;
-  }
-  quit_(code, new ExitStatus(code));
-};
-var exitJS = (status, implicit) => {
-  EXITSTATUS = status;
-  _proc_exit(status);
-};
-
-var _exit = exitJS;
-var maybeExit = () => {
-  if (!keepRuntimeAlive()) {
-    try {
-      _exit(EXITSTATUS);
-    } catch (e) {
-      handleException(e);
+    function getWasmImports() {
+      var imports = { a: wasmImports };
+      return imports;
     }
-  }
-};
-
-var callUserCallback = (func) => {
-  if (ABORT) {
-    return;
-  }
-  try {
-    func();
-    maybeExit();
-  } catch (e) {
-    handleException(e);
-  }
-};
-var _emscripten_get_now = () => performance.now();
-var __setitimer_js = (which, timeout_ms) => {
-  if (timers[which]) {
-    clearTimeout(timers[which].id);
-    delete timers[which];
-  }
-  if (!timeout_ms) return 0;
-  var id = setTimeout(() => {
-    delete timers[which];
-    callUserCallback(() => __emscripten_timeout(which, _emscripten_get_now()));
-  }, timeout_ms);
-  timers[which] = { id, timeout_ms };
-  return 0;
-};
-
-var getHeapMax = () => 2147483648;
-var alignMemory = (size, alignment) => Math.ceil(size / alignment) * alignment;
-var growMemory = (size) => {
-  var b = wasmMemory.buffer;
-  var pages = ((size - b.byteLength + 65535) / 65536) | 0;
-  try {
-    wasmMemory.grow(pages);
-    updateMemoryViews();
-    return 1;
-  } catch (e) {}
-};
-var _emscripten_resize_heap = (requestedSize) => {
-  var oldSize = HEAPU8.length;
-  requestedSize >>>= 0;
-  var maxHeapSize = getHeapMax();
-  if (requestedSize > maxHeapSize) {
-    return false;
-  }
-  for (var cutDown = 1; cutDown <= 4; cutDown *= 2) {
-    var overGrownHeapSize = oldSize * (1 + 0.2 / cutDown);
-    overGrownHeapSize = Math.min(overGrownHeapSize, requestedSize + 100663296);
-    var newSize = Math.min(maxHeapSize, alignMemory(Math.max(requestedSize, overGrownHeapSize), 65536));
-    var replacement = growMemory(newSize);
-    if (replacement) {
-      return true;
+    class ExitStatus {
+      name = "ExitStatus";
+      constructor(status) {
+        this.message = `Program terminated with exit(${status})`;
+        this.status = status;
+      }
     }
-  }
-  return false;
-};
-
-var wasmImports = {
-  c: __abort_js,
-  b: __emscripten_runtime_keepalive_clear,
-  d: __setitimer_js,
-  e: _emscripten_resize_heap,
-  a: _proc_exit,
-};
-var wasmExports;
-
-var ___wasm_call_ctors = () => (___wasm_call_ctors = wasmExports['g'])();
-var _ZSTD_isError = (Module['_ZSTD_isError'] = (a0) =>
-  (_ZSTD_isError = Module['_ZSTD_isError'] = wasmExports['h'])(a0));
-var _ZSTD_compressBound = (Module['_ZSTD_compressBound'] = (a0) =>
-  (_ZSTD_compressBound = Module['_ZSTD_compressBound'] = wasmExports['i'])(a0));
-var _ZSTD_createCCtx = (Module['_ZSTD_createCCtx'] = () =>
-  (_ZSTD_createCCtx = Module['_ZSTD_createCCtx'] = wasmExports['j'])());
-var _ZSTD_freeCCtx = (Module['_ZSTD_freeCCtx'] = (a0) =>
-  (_ZSTD_freeCCtx = Module['_ZSTD_freeCCtx'] = wasmExports['k'])(a0));
-var _ZSTD_compress_usingDict = (Module['_ZSTD_compress_usingDict'] = (a0, a1, a2, a3, a4, a5, a6, a7) =>
-  (_ZSTD_compress_usingDict = Module['_ZSTD_compress_usingDict'] = wasmExports['l'])(a0, a1, a2, a3, a4, a5, a6, a7));
-var _ZSTD_compress = (Module['_ZSTD_compress'] = (a0, a1, a2, a3, a4) =>
-  (_ZSTD_compress = Module['_ZSTD_compress'] = wasmExports['m'])(a0, a1, a2, a3, a4));
-var _ZSTD_createDCtx = (Module['_ZSTD_createDCtx'] = () =>
-  (_ZSTD_createDCtx = Module['_ZSTD_createDCtx'] = wasmExports['n'])());
-var _ZSTD_freeDCtx = (Module['_ZSTD_freeDCtx'] = (a0) =>
-  (_ZSTD_freeDCtx = Module['_ZSTD_freeDCtx'] = wasmExports['o'])(a0));
-var _ZSTD_getFrameContentSize = (Module['_ZSTD_getFrameContentSize'] = (a0, a1) =>
-  (_ZSTD_getFrameContentSize = Module['_ZSTD_getFrameContentSize'] = wasmExports['p'])(a0, a1));
-var _ZSTD_decompress_usingDict = (Module['_ZSTD_decompress_usingDict'] = (a0, a1, a2, a3, a4, a5, a6) =>
-  (_ZSTD_decompress_usingDict = Module['_ZSTD_decompress_usingDict'] = wasmExports['q'])(a0, a1, a2, a3, a4, a5, a6));
-var _ZSTD_decompress = (Module['_ZSTD_decompress'] = (a0, a1, a2, a3) =>
-  (_ZSTD_decompress = Module['_ZSTD_decompress'] = wasmExports['r'])(a0, a1, a2, a3));
-var _malloc = (Module['_malloc'] = (a0) => (_malloc = Module['_malloc'] = wasmExports['s'])(a0));
-var _free = (Module['_free'] = (a0) => (_free = Module['_free'] = wasmExports['t'])(a0));
-var __emscripten_timeout = (a0, a1) => (__emscripten_timeout = wasmExports['v'])(a0, a1);
-
-var calledRun;
-dependenciesFulfilled = function runCaller() {
-  if (!calledRun) run();
-  if (!calledRun) dependenciesFulfilled = runCaller;
-};
-function run() {
-  if (runDependencies > 0) {
-    return;
-  }
-  preRun();
-  if (runDependencies > 0) {
-    return;
-  }
-  function doRun() {
-    if (calledRun) return;
-    calledRun = true;
-    Module['calledRun'] = true;
-    if (ABORT) return;
-    initRuntime();
-    Module['onRuntimeInitialized']?.();
-    postRun();
-  }
-  if (Module['setStatus']) {
-    Module['setStatus']('Running...');
-    setTimeout(() => {
-      setTimeout(() => Module['setStatus'](''), 1);
-      doRun();
-    }, 1);
-  } else {
-    doRun();
-  }
-}
-Module['run'] = run;
-if (Module['preInit']) {
-  if (typeof Module['preInit'] == 'function') Module['preInit'] = [Module['preInit']];
-  while (Module['preInit'].length > 0) {
-    Module['preInit'].pop()();
-  }
-}
-Module['init'] = init;
-
-export { Module };
+    var HEAP8;
+    var handleException = (e) => {
+      if (e instanceof ExitStatus || e == "unwind") return EXITSTATUS;
+      quit_(0, e);
+    };
+    var keepRuntimeAlive = () => true;
+    var _proc_exit = (code) => {
+      EXITSTATUS = code;
+      if (!keepRuntimeAlive()) ABORT = true;
+      quit_(0, new ExitStatus(code));
+    };
+    var maybeExit = () => {
+      if (!keepRuntimeAlive())
+        try {
+          _exit(EXITSTATUS);
+        } catch (e) {
+          handleException(e);
+        }
+    };
+    var callUserCallback = (func, ...args) => {
+      if (ABORT) return;
+      try {
+        return func(...args);
+      } catch (e) {
+        handleException(e);
+      } finally {
+        maybeExit();
+      }
+    };
+    var timers = new Map();
+    var _emscripten_get_now = () => performance.now();
+    var HEAPU8;
+    var alignMemory = (size, alignment) =>
+      Math.ceil(size / alignment) * alignment;
+    var getHeapMax = () => 2147483648;
+    var growMemory = (size) => {
+      var oldHeapSize = wasmMemory.buffer.byteLength;
+      var pages = ((size - oldHeapSize + 65535) / 65536) | 0;
+      try {
+        wasmMemory.grow(pages);
+        updateMemoryViews();
+        return 1;
+      } catch (e) {}
+    };
+    var _exit = (status) => {
+      EXITSTATUS = status;
+      _proc_exit(status);
+    };
+    if (Module["wasmBinary"]) wasmBinary = Module["wasmBinary"];
+    var __emscripten_timeout, wasmMemory;
+    function assignWasmExports(wasmExports) {
+      Module["_ZSTD_isError"] = wasmExports["h"];
+      Module["_ZSTD_compressBound"] = wasmExports["i"];
+      Module["_ZSTD_createCCtx"] = wasmExports["j"];
+      Module["_ZSTD_freeCCtx"] = wasmExports["k"];
+      Module["_ZSTD_compress_usingDict"] = wasmExports["l"];
+      Module["_ZSTD_compress"] = wasmExports["m"];
+      Module["_ZSTD_createDCtx"] = wasmExports["n"];
+      Module["_ZSTD_freeDCtx"] = wasmExports["o"];
+      Module["_ZSTD_getFrameContentSize"] = wasmExports["p"];
+      Module["_ZSTD_decompress_usingDict"] = wasmExports["q"];
+      Module["_ZSTD_decompress"] = wasmExports["r"];
+      Module["_malloc"] = wasmExports["s"];
+      Module["_free"] = wasmExports["t"];
+      __emscripten_timeout = wasmExports["u"];
+      wasmMemory = wasmExports["f"];
+      wasmExports["__indirect_function_table"];
+    }
+    var wasmImports = {
+      e: () => abort(""),
+      d: () => {
+        0;
+      },
+      a: (which, timeout_ms) => {
+        if (timers.has(which)) {
+          clearTimeout(timers.get(which));
+          timers.delete(which);
+        }
+        if (!timeout_ms) return 0;
+        var id = setTimeout(() => {
+          timers.delete(which);
+          callUserCallback(__emscripten_timeout, which, _emscripten_get_now());
+        }, timeout_ms);
+        timers.set(which, id);
+        return 0;
+      },
+      b: (requestedSize) => {
+        var oldSize = HEAPU8.length;
+        requestedSize >>>= 0;
+        var maxHeapSize = getHeapMax();
+        if (requestedSize > maxHeapSize) return false;
+        for (var cutDown = 1; cutDown <= 4; cutDown *= 2) {
+          var overGrownHeapSize = oldSize * (1 + 0.2 / cutDown);
+          overGrownHeapSize = Math.min(
+            overGrownHeapSize,
+            requestedSize + 100663296,
+          );
+          var newSize = Math.min(
+            maxHeapSize,
+            alignMemory(Math.max(requestedSize, overGrownHeapSize), 65536),
+          );
+          var replacement = growMemory(newSize);
+          if (replacement) return true;
+        }
+        return false;
+      },
+      c: _proc_exit,
+    };
+    var wasmExports;
+    wasmExports = await (async function () {
+      var info = getWasmImports();
+      wasmBinaryFile ??= findWasmBinary();
+      var result = await instantiateAsync(wasmBinary, wasmBinaryFile, info);
+      result.module;
+      return (function (instance) {
+        wasmExports = instance.exports;
+        assignWasmExports(wasmExports);
+        updateMemoryViews();
+        return wasmExports;
+      })(result.instance);
+    })();
+    await (async function () {
+      preRun();
+      if (ABORT) return;
+      initRuntime();
+      postRun();
+    })();
+    return Module;
+  };
+})();
+export default createZstdModule;
