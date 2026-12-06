@@ -1,16 +1,21 @@
 import { decodeBase64 } from 'https://deno.land/std/encoding/base64.ts';
 import { wasm } from './zstd.encoded.wasm.ts';
-import Module from './zstd.deno.js';
+import createZstdModule from './zstd.deno.js';
+import type { ZstdModule } from '../lib/wasm-module.ts';
 
-const initialized = (() =>
-  new Promise<void>((resolve) => {
-    Module.onRuntimeInitialized = resolve;
-  }))();
+let Module: ZstdModule;
+let initialization: Promise<void> | undefined;
 
-export const init = async () => {
-  const bytes = decodeBase64(wasm);
-  Module['init'](bytes);
-  await initialized;
+export const init = (): Promise<void> => {
+  initialization ??= createZstdModule({ wasmBinary: decodeBase64(wasm) })
+    .then((module) => {
+      Module = module as ZstdModule;
+    })
+    .catch((error) => {
+      initialization = undefined;
+      throw error;
+    });
+  return initialization;
 };
 
 export const isError = (code: number): number => {
@@ -112,7 +117,7 @@ export const compress = (buf: Uint8Array, level?: number) => {
 
 const getFrameContentSize = (src: number, size: number): number => {
   const getSize = Module['_ZSTD_getFrameContentSize'];
-  return getSize(src, size);
+  return Number(getSize(src, size));
 };
 
 export const createDCtx = (): number => {
@@ -135,7 +140,7 @@ export const decompressUsingDict = (
   const pdict = malloc(dict.byteLength);
   Module.HEAP8.set(dict, pdict);
   const contentSize = getFrameContentSize(src, buf.byteLength);
-  const size = contentSize === -1 ? opts.defaultHeapSize : contentSize;
+  const size = contentSize === -1 ? (opts.defaultHeapSize ?? 0) : contentSize;
   const free = Module['_free'];
   const heap = malloc(size);
   try {
@@ -171,7 +176,7 @@ export const decompress = (
   const src = malloc(buf.byteLength);
   Module.HEAP8.set(buf, src);
   const contentSize = getFrameContentSize(src, buf.byteLength);
-  const size = contentSize === -1 ? opts.defaultHeapSize : contentSize;
+  const size = contentSize === -1 ? (opts.defaultHeapSize ?? 0) : contentSize;
   const free = Module['_free'];
   const heap = malloc(size);
   try {
